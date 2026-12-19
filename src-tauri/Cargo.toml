@@ -1,6 +1,6 @@
 [package]
 name = "multi-agent-account-manager"
-version = "0.9.4"
+version = "0.9.5"
 edition = "2021"
 rust-version = "1.85"
 homepage = "https://diehao.ldjx7.qzz.io"
@@ -23,10 +23,16 @@ tokio = { version = "1", features = ["sync", "rt", "macros", "time", "net", "io-
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
+sha1 = "0.10"
 ed25519-dalek = { version = "2", default-features = false, features = ["fast"] }
 aes-gcm = "0.10"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 hmac = "0.12"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+blake2 = "0.10"
+poly1305 = "0.8"
+data-encoding = "2"
+regex = "1"
 base64 = "0.22"
 rand = "0.8"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

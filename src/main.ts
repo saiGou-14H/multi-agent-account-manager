@@ -276,6 +276,39 @@ function parseBatchCookieItems(
   return out;
 }
 
+type Muse2faItemDraft = {
+  email: string;
+  password: string;
+  totpSecret: string;
+};
+
+function parseMuse2faItems(rawText: string): Muse2faItemDraft[] {
+  const out: Muse2faItemDraft[] = [];
+  const seen = new Set<string>();
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.includes("----") ? line.split("----") : line.split(/\t+/);
+    if (parts.length < 3) continue;
+    const email = parts[0].trim();
+    const password = parts[1];
+    const totpSecret = parts[2].trim();
+    if (!email || !email.includes("@") || !password || !totpSecret) continue;
+    const key = email.toLowerCase();
+    if (seen.has(key)) {
+      const existing = out.find((item) => item.email.toLowerCase() === key);
+      if (existing) {
+        existing.password = password;
+        existing.totpSecret = totpSecret;
+      }
+      continue;
+    }
+    seen.add(key);
+    out.push({ email, password, totpSecret });
+  }
+  return out;
+}
+
 type AccountDraft = {
   draft: string;
   proxyDraft: string;
@@ -289,6 +322,12 @@ type AccountDraft = {
   batchTextDraft?: string;
   batchFiles?: BatchCookieItemDraft[];
   batchResult?: BatchImportAccountsUiResult | null;
+  muse2faMode?: boolean;
+  muse2faTextDraft?: string;
+  muse2faResult?: BatchImportAccountsUiResult | null;
+  muse2faYesCaptchaKeyDraft?: string;
+  muse2faYesCaptchaBaseDraft?: string;
+  muse2faSelfieDataUrl?: string | null;
   error?: string;
   saving?: boolean;
   proxyTesting?: boolean;
@@ -9275,9 +9314,13 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       : null;
     const cookieInfo = currentAcc ? formatCookieExpiry(currentAcc) : null;
     const accountModal = modal;
+    const isMuse2fa = creating && targetProviderId === "muse" && Boolean(accountModal.muse2faMode);
     const isBatch = hasProExtensions() && creating && Boolean(accountModal.batchMode);
     const batchItems = isBatch
       ? parseBatchCookieItems(accountModal.batchTextDraft ?? "", accountModal.batchFiles ?? [])
+      : [];
+    const muse2faItems = isMuse2fa
+      ? parseMuse2faItems(accountModal.muse2faTextDraft ?? "")
       : [];
     const pools = state.proxyPools ?? [];
     const selectedPool = accountModal.proxyPoolIdDraft
@@ -9304,13 +9347,14 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card">
           <div class="modal-title">${title}</div>
-          ${creating && hasProExtensions() ? `
+          ${creating && (hasProExtensions() || targetProviderId === "muse") ? `
             <div class="settings-tabs" role="tablist" style="margin-bottom:10px;">
-              <button class="settings-tab-btn${!isBatch ? " active" : ""}" type="button" data-add-mode="single" ${saving ? "disabled" : ""}>${tHtml("单个创建")}</button>
-              <button class="settings-tab-btn${isBatch ? " active" : ""}" type="button" data-add-mode="batch" ${saving ? "disabled" : ""}>${tHtml("批量导入 Cookie")}</button>
+              <button class="settings-tab-btn${!isBatch && !isMuse2fa ? " active" : ""}" type="button" data-add-mode="single" ${saving ? "disabled" : ""}>${tHtml("单个创建")}</button>
+              ${targetProviderId === "muse" ? `<button class="settings-tab-btn${isMuse2fa ? " active" : ""}" type="button" data-add-mode="muse2fa" ${saving ? "disabled" : ""}>${tHtml("2FA 批量导入")}</button>` : ""}
+              ${hasProExtensions() ? `<button class="settings-tab-btn${isBatch && !isMuse2fa ? " active" : ""}" type="button" data-add-mode="batch" ${saving ? "disabled" : ""}>${tHtml("批量导入 Cookie")}</button>` : ""}
             </div>
           ` : ""}
-          ${!isBatch ? `<input id="modal-alias-input" class="modal-input" maxlength="60" placeholder="${aliasPlaceholder}" aria-label="${tHtml("备注名称")}" value="${escapeHtml(modal.draft)}" ${saving ? "disabled" : ""} />` : ""}
+          ${!isBatch && !isMuse2fa ? `<input id="modal-alias-input" class="modal-input" maxlength="60" placeholder="${aliasPlaceholder}" aria-label="${tHtml("备注名称")}" value="${escapeHtml(modal.draft)}" ${saving ? "disabled" : ""} />` : ""}
           ${supportsProxy ? `
             ${pools.length > 0 ? `
               <label class="modal-desc" for="modal-proxy-pool-select">${tHtml("代理方式（绑定代理池或使用独立代理）")}</label>
@@ -9398,7 +9442,40 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             </label>
           ` : ""}
           ${cookieInfo ? `<div class="cookie-detail-box ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.detailText)}</span></div>` : ""}
-          ${isBatch ? `
+          ${isMuse2fa ? `
+            <div class="cookie-import-section">
+              <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <label class="modal-desc" for="modal-muse-2fa-input" style="margin:0;">${tHtml("每行一条：邮箱----密码----2FA Secret")}</label>
+                <div style="display:flex;gap:6px;flex-shrink:0;">
+                  <input id="modal-muse-2fa-file" type="file" accept=".txt,.csv" multiple style="display:none" />
+                  <button id="modal-muse-2fa-file-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择文本文件")}</button>
+                </div>
+              </div>
+              <textarea id="modal-muse-2fa-input" class="modal-textarea compact-cookie-textarea" rows="6" placeholder="${tHtml("邮箱----密码----2FA Secret；支持 Base32 或 otpauth://，一行一个账号")}" ${saving ? "disabled" : ""}>${escapeHtml(accountModal.muse2faTextDraft ?? "")}</textarea>
+              <div class="modal-hint" id="modal-muse-2fa-count-hint">${tHtml("已识别 {0} 个待登录账号；导入后将自动执行密码 + TOTP 纯协议登录，并自动处理人机/自拍验证", String(muse2faItems.length))}</div>
+              <label class="modal-desc" for="modal-muse-yescaptcha-key" style="margin-top:10px;">${tHtml("YesCaptcha clientKey（人机/图片验证码，可选）")}</label>
+              <input id="modal-muse-yescaptcha-key" class="modal-input" maxlength="256" placeholder="${tHtml("处理 Meta 人机验证时需要")}" value="${escapeHtml(accountModal.muse2faYesCaptchaKeyDraft ?? "")}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+              <label class="modal-desc" for="modal-muse-yescaptcha-base">${tHtml("YesCaptcha 服务地址")}</label>
+              <input id="modal-muse-yescaptcha-base" class="modal-input" maxlength="256" placeholder="https://api.yescaptcha.com" value="${escapeHtml(accountModal.muse2faYesCaptchaBaseDraft ?? "https://api.yescaptcha.com")}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+              <label class="modal-desc" for="modal-muse-selfie-file">${tHtml("自拍图（Meta 要求自拍时自动上传，可选）")}</label>
+              <div class="proxy-input-row">
+                <input id="modal-muse-selfie-file" type="file" accept="image/*" style="display:none" />
+                <button id="modal-muse-selfie-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择自拍图")}</button>
+                <button id="modal-muse-selfie-clear" class="btn mini-test-btn" type="button" ${saving || !accountModal.muse2faSelfieDataUrl ? "disabled" : ""}>${tHtml("清除")}</button>
+              </div>
+              <div class="modal-hint" id="modal-muse-selfie-hint">${accountModal.muse2faSelfieDataUrl ? tHtml("已选择自拍图") : tHtml("未选择自拍图")}</div>
+              ${accountModal.muse2faResult ? `
+                <div class="cookie-detail-box ${accountModal.muse2faResult.failed > 0 ? "warn" : "ok"}" style="margin-top:8px;flex-direction:column;align-items:flex-start;gap:4px;">
+                  <div><strong>${tHtml("导入结果：成功 {0} 个，失败 {1} 个", String(accountModal.muse2faResult.succeeded), String(accountModal.muse2faResult.failed))}</strong></div>
+                  ${accountModal.muse2faResult.results
+                    .filter((r) => !r.ok)
+                    .slice(0, 8)
+                    .map((r) => `<div style="font-size:11.5px;">#${r.index + 1} ${escapeHtml(r.alias)}：${escapeHtml(tBackend(r.error || "登录失败"))}</div>`)
+                    .join("")}
+                </div>
+              ` : ""}
+            </div>
+          ` : isBatch ? `
             <div class="cookie-import-section">
               <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
                 <label class="modal-desc" for="modal-batch-cookie-input" style="margin:0;">${tHtml("批量粘贴或导入多份 Cookie（每行 1 个账号，或用 --- 分隔 Netscape / JSON）")}</label>
@@ -9439,7 +9516,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="modal-footer">
             ${!creating && currentAcc ? `<div class="modal-footer-left"><button id="modal-clear-data-btn" class="btn danger-outline" type="button" ${saving ? "disabled" : ""}>${modal.confirmClear ? t("确认清空？") : t("清空登录缓存")}</button><button class="btn danger-outline" data-provider-id="${escapeHtml(currentAcc.providerId)}" data-remove-uuid="${escapeHtml(currentAcc.uuid)}" type="button" ${saving ? "disabled" : ""}>${tHtml("移除账号")}</button></div>` : ""}
             <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
-            <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${isBatch ? (saving ? t("批量导入中...") : t("开始批量导入 ({0} 个)", String(batchItems.length))) : (saving ? (creating ? t("创建中...") : t("保存中...")) : (creating ? t("创建并打开") : t("保存")))}</button>
+            <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${isMuse2fa ? (saving ? t("正在登录...") : t("开始 2FA 导入并登录 ({0} 个)", String(muse2faItems.length))) : (isBatch ? (saving ? t("批量导入中...") : t("开始批量导入 ({0} 个)", String(batchItems.length))) : (saving ? (creating ? t("创建中...") : t("保存中...")) : (creating ? t("创建并打开") : t("保存"))))}</button>
           </div>
         </div>
       </div>
@@ -16990,6 +17067,11 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       proxyPoolNodeIdDraft: "",
       timezoneDraft: "",
       cookieDraft: "",
+      muse2faMode: false,
+      muse2faTextDraft: "",
+      muse2faYesCaptchaKeyDraft: localStorage.getItem("muse2faYesCaptchaKey") ?? "",
+      muse2faYesCaptchaBaseDraft: localStorage.getItem("muse2faYesCaptchaBase") ?? "https://api.yescaptcha.com",
+      muse2faSelfieDataUrl: localStorage.getItem("muse2faSelfie") ?? null,
     });
   };
 
@@ -21993,7 +22075,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   const openAddModal = async () => {
-    await setModal({ kind: "add", providerId: provider.id, draft: "", proxyDraft: "", proxyViaRelayDraft: false, proxyPoolIdDraft: "", proxyPoolNodeIdDraft: "", timezoneDraft: "", cookieDraft: "" });
+    await setModal({ kind: "add", providerId: provider.id, draft: "", proxyDraft: "", proxyViaRelayDraft: false, proxyPoolIdDraft: "", proxyPoolNodeIdDraft: "", timezoneDraft: "", cookieDraft: "", muse2faMode: false, muse2faTextDraft: "", muse2faYesCaptchaKeyDraft: localStorage.getItem("muse2faYesCaptchaKey") ?? "", muse2faYesCaptchaBaseDraft: localStorage.getItem("muse2faYesCaptchaBase") ?? "https://api.yescaptcha.com", muse2faSelfieDataUrl: localStorage.getItem("muse2faSelfie") ?? null });
   };
   document.querySelector("#add-account-btn")?.addEventListener("click", openAddModal);
   document.querySelector("#stage-add-btn")?.addEventListener("click", openAddModal);
@@ -24137,9 +24219,96 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     btn.addEventListener("click", () => {
       if (modal.kind !== "add" || modal.saving) return;
       modal.batchMode = btn.dataset.addMode === "batch";
+      modal.muse2faMode = btn.dataset.addMode === "muse2fa";
       modal.error = undefined;
       render();
     });
+  });
+
+  document.querySelector("#modal-muse-2fa-file-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "add" || modal.saving) return;
+    document.querySelector<HTMLInputElement>("#modal-muse-2fa-file")?.click();
+  });
+
+  document.querySelector<HTMLInputElement>("#modal-muse-2fa-file")?.addEventListener("change", async (ev) => {
+    const currentModal = modal;
+    if (currentModal.kind !== "add" || currentModal.saving) return;
+    const files = Array.from((ev.currentTarget as HTMLInputElement).files ?? []);
+    if (files.length === 0) return;
+    let text = "";
+    for (const file of files) {
+      const content = await file.text();
+      if (!content.trim()) continue;
+      text += (text ? "\n" : "") + content.trim();
+    }
+    if (modal === currentModal && text) {
+      currentModal.muse2faTextDraft = (currentModal.muse2faTextDraft ?? "") + (currentModal.muse2faTextDraft ? "\n" : "") + text;
+      currentModal.muse2faResult = null;
+      currentModal.error = undefined;
+      render();
+    }
+  });
+
+  document.querySelector<HTMLTextAreaElement>("#modal-muse-2fa-input")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "add") return;
+    modal.muse2faTextDraft = (ev.currentTarget as HTMLTextAreaElement).value;
+    modal.muse2faResult = null;
+    if (modal.error) {
+      modal.error = undefined;
+      document.querySelector("#modal-error-box")?.remove();
+    }
+    const items = parseMuse2faItems(modal.muse2faTextDraft ?? "");
+    const hint = document.querySelector("#modal-muse-2fa-count-hint");
+    if (hint) {
+      hint.textContent = t("已识别 {0} 个待登录账号；导入后将自动执行密码 + TOTP 纯协议登录，并自动处理人机/自拍验证", String(items.length));
+    }
+    const confirmBtn = document.querySelector<HTMLButtonElement>("#modal-confirm-btn");
+    if (confirmBtn && modal.muse2faMode && !modal.saving) {
+      confirmBtn.textContent = t("开始 2FA 导入并登录 ({0} 个)", String(items.length));
+    }
+  });
+
+  document.querySelector<HTMLInputElement>("#modal-muse-yescaptcha-key")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "add") return;
+    const value = (ev.currentTarget as HTMLInputElement).value.trim();
+    modal.muse2faYesCaptchaKeyDraft = value;
+    try { localStorage.setItem("muse2faYesCaptchaKey", value); } catch {}
+  });
+
+  document.querySelector<HTMLInputElement>("#modal-muse-yescaptcha-base")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "add") return;
+    const value = (ev.currentTarget as HTMLInputElement).value.trim();
+    modal.muse2faYesCaptchaBaseDraft = value;
+    try { localStorage.setItem("muse2faYesCaptchaBase", value); } catch {}
+  });
+
+  document.querySelector("#modal-muse-selfie-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "add" || modal.saving) return;
+    document.querySelector<HTMLInputElement>("#modal-muse-selfie-file")?.click();
+  });
+
+  document.querySelector<HTMLInputElement>("#modal-muse-selfie-file")?.addEventListener("change", (ev) => {
+    const currentModal = modal;
+    if (currentModal.kind !== "add" || currentModal.saving) return;
+    const file = (ev.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (modal !== currentModal) return;
+      const data = typeof reader.result === "string" ? reader.result : "";
+      if (!data) return;
+      currentModal.muse2faSelfieDataUrl = data;
+      try { localStorage.setItem("muse2faSelfie", data); } catch {}
+      render();
+    };
+    reader.readAsDataURL(file);
+  });
+
+  document.querySelector("#modal-muse-selfie-clear")?.addEventListener("click", () => {
+    if (modal.kind !== "add" || modal.saving) return;
+    modal.muse2faSelfieDataUrl = null;
+    try { localStorage.removeItem("muse2faSelfie"); } catch {}
+    render();
   });
 
   document.querySelector("#modal-batch-file-btn")?.addEventListener("click", () => {
@@ -25856,6 +26025,75 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const proxyUrl =
         supportsProxy && !proxyPoolId ? currentModal.proxyDraft.trim() : undefined;
       const timezone = currentModal.timezoneDraft.trim();
+
+      if (currentModal.kind === "add" && currentModal.muse2faMode) {
+        const items = parseMuse2faItems(currentModal.muse2faTextDraft ?? "");
+        if (items.length === 0) {
+          currentModal.error = t("请先输入 邮箱----密码----2FA Secret 格式的账号");
+          render();
+          return;
+        }
+        if (items.length > 100) {
+          currentModal.error = t("单次批量导入最多支持 100 个账号");
+          render();
+          return;
+        }
+        currentModal.error = undefined;
+        currentModal.muse2faResult = null;
+        currentModal.saving = true;
+        render();
+        const proxyViaRelay = supportsProxy && !proxyPoolId ? Boolean(currentModal.proxyViaRelayDraft) : undefined;
+        const muse2faBase = (currentModal.muse2faYesCaptchaBaseDraft ?? "").trim() || "https://api.yescaptcha.com";
+        try { localStorage.setItem("muse2faYesCaptchaKey", currentModal.muse2faYesCaptchaKeyDraft ?? ""); } catch {}
+        try { localStorage.setItem("muse2faYesCaptchaBase", muse2faBase); } catch {}
+        if (currentModal.muse2faSelfieDataUrl) {
+          try { localStorage.setItem("muse2faSelfie", currentModal.muse2faSelfieDataUrl); } catch {}
+        }
+        let done = false;
+        try {
+          const res = await invoke<BatchImportAccountsUiResult & { snapshot: ManagerSnapshot }>(
+            "batch_import_muse_2fa",
+            {
+              items: items.map((item) => ({
+                email: item.email,
+                password: item.password,
+                totpSecret: item.totpSecret,
+              })),
+              proxyUrl: proxyUrl ?? "",
+              timezone,
+              proxyPoolId: proxyPoolId || undefined,
+              proxyPoolNodeId: proxyPoolNodeId || undefined,
+              proxyViaRelay,
+              yescaptchaKey: currentModal.muse2faYesCaptchaKeyDraft ?? "",
+              yescaptchaBase: muse2faBase,
+              selfieDataUrl: currentModal.muse2faSelfieDataUrl || undefined,
+            }
+          );
+          snapshot = res.snapshot;
+          syncViewModeFromSnapshot(snapshot);
+          currentModal.muse2faResult = {
+            total: res.total,
+            succeeded: res.succeeded,
+            failed: res.failed,
+            results: res.results,
+          };
+          done = res.failed === 0;
+        } catch (err) {
+          currentModal.error = String(err);
+        } finally {
+          currentModal.saving = false;
+          if (modal === currentModal) {
+            render();
+            if (!done) {
+              document.querySelector("#modal-error-box")?.scrollIntoView({ block: "nearest" });
+            }
+          }
+        }
+        if (done && modal === currentModal) {
+          await setModal({ kind: "none" });
+        }
+        return;
+      }
 
       if (currentModal.kind === "add" && currentModal.batchMode) {
         const items = parseBatchCookieItems(

@@ -3141,13 +3141,15 @@ dependencies = [
 
 [[package]]
 name = "multi-agent-account-manager"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "aes-gcm",
  "arboard",
  "base64 0.22.1",
+ "blake2",
  "block2",
  "calamine",
+ "data-encoding",
  "ed25519-dalek",
  "enigo",
  "flate2",
@@ -3163,9 +3165,11 @@ dependencies = [
  "objc2-web-kit",
  "open",
  "pbkdf2",
+ "poly1305",
  "qrcode",
  "quick-xml 0.37.5",
  "rand 0.8.8",
+ "regex",
  "reqwest",
  "rusqlite",
  "rustls",
@@ -3173,6 +3177,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha1",
  "sha2 0.10.9",
  "snow",
  "tauri",
@@ -3192,6 +3197,7 @@ dependencies = [
  "webview2-com",
  "windows 0.62.2",
  "wry",
+ "x25519-dalek",
  "xcap",
  "zip",
 ]
@@ -7143,6 +7149,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
+name = "x25519-dalek"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7e468321c81fb07fa7f4c636c3972b9100f0346e5b6a9f2bd0603a52f7ed277"
+dependencies = [
+ "curve25519-dalek",
+ "rand_core 0.6.4",
+ "serde",
+ "zeroize",
+]
+
+[[package]]
 name = "xcap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7399,6 +7417,20 @@ name = "zeroize"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"

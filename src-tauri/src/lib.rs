@@ -9,6 +9,7 @@ mod group_transport;
 mod im_channel;
 #[cfg(desktop)]
 mod mcp_bridge;
+mod muse_login;
 mod note_agent;
 mod observability;
 mod platform;
@@ -164,6 +165,67 @@ async fn import_account_cookies(
   mgr
     .import_account_cookies(&app, &provider_id, &uuid, &raw_cookies)
     .await
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Muse2faImportResponse {
+  total: usize,
+  succeeded: usize,
+  failed: usize,
+  results: Vec<crate::muse_login::Muse2faImportItemResult>,
+  snapshot: ManagerSnapshot,
+}
+
+fn parse_selfie_data_url(value: Option<&str>) -> Option<Vec<u8>> {
+  use base64::Engine as _;
+  let raw = value?.trim();
+  let (_, payload) = raw.split_once(',')?;
+  base64::engine::general_purpose::STANDARD
+    .decode(payload.trim())
+    .ok()
+}
+
+#[tauri::command]
+async fn batch_import_muse_2fa(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  items: Vec<crate::muse_login::Muse2faImportItem>,
+  proxy_url: Option<String>,
+  timezone: Option<String>,
+  proxy_pool_id: Option<String>,
+  proxy_pool_node_id: Option<String>,
+  proxy_via_relay: Option<bool>,
+  yescaptcha_key: Option<String>,
+  yescaptcha_base: Option<String>,
+  selfie_data_url: Option<String>,
+) -> Result<Muse2faImportResponse, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以批量导入 2FA 账号".to_string());
+  }
+  let selfie = parse_selfie_data_url(selfie_data_url.as_deref());
+  let (results, succeeded, failed, snapshot) = mgr
+    .batch_import_muse_2fa(
+      &app,
+      items,
+      proxy_url.as_deref(),
+      timezone.as_deref(),
+      proxy_pool_id.as_deref(),
+      proxy_pool_node_id.as_deref(),
+      proxy_via_relay,
+      yescaptcha_key.as_deref().unwrap_or(""),
+      yescaptcha_base.as_deref().unwrap_or(""),
+      selfie.as_deref(),
+    )
+    .await?;
+  Ok(Muse2faImportResponse {
+    total: results.len(),
+    succeeded,
+    failed,
+    results,
+    snapshot,
+  })
 }
 
 #[tauri::command]
@@ -3431,6 +3493,7 @@ pub fn run() {
       check_accounts_proxy_health,
       copy_account_cookie,
       import_account_cookies,
+      batch_import_muse_2fa,
       start_cue_browser_login,
       import_cue_token_or_cookies,
       refresh_cue_account_status,

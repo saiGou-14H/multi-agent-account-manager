@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+// Local Gradle bridge: Tauri's generated Android BuildTask invokes `node tauri ...`
+// with cwd=src-tauri. Forward that to the project-local @tauri-apps/cli entry.
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+require("../node_modules/@tauri-apps/cli/tauri.js");

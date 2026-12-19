@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-ssr
+dist-android
 *.local
 .DS_Store
 src-tauri/target

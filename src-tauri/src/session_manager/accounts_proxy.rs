@@ -1,4 +1,4 @@
-use super::*;
+﻿use super::*;
 
 impl SessionManager {
   pub async fn select_provider(
@@ -2312,6 +2312,224 @@ impl SessionManager {
       let _ = (win_cold_summary, cookie_hint);
       Err("当前平台不支持导入 Cookie".to_string())
     }
+  }
+
+  /// Import Muse accounts from `email----password----2FA Secret` and log
+  /// each one in with the native password + TOTP waterfall.
+  #[allow(clippy::too_many_arguments)]
+  pub async fn batch_import_muse_2fa(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    items: Vec<crate::muse_login::Muse2faImportItem>,
+    raw_proxy_url: Option<&str>,
+    raw_timezone: Option<&str>,
+    raw_proxy_pool_id: Option<&str>,
+    raw_proxy_pool_node_id: Option<&str>,
+    proxy_via_relay: Option<bool>,
+    yescaptcha_key: &str,
+    yescaptcha_base: &str,
+    selfie: Option<&[u8]>,
+  ) -> Result<
+    (
+      Vec<crate::muse_login::Muse2faImportItemResult>,
+      usize,
+      usize,
+      ManagerSnapshot,
+    ),
+    String,
+  > {
+    if items.is_empty() {
+      return Err("请先输入 2FA 账号".to_string());
+    }
+    if items.len() > 100 {
+      return Err("单次批量导入最多支持 100 个账号".to_string());
+    }
+
+    // Deduplicate by email, keeping the last occurrence.
+    let mut seen = std::collections::HashSet::<String>::new();
+    let mut deduped = Vec::new();
+    for item in items.into_iter().rev() {
+      let email = item.email.trim().to_ascii_lowercase();
+      if email.is_empty() || !seen.insert(email) {
+        continue;
+      }
+      deduped.push(item);
+    }
+    deduped.reverse();
+
+    let mut results = Vec::with_capacity(deduped.len());
+    let mut succeeded = 0usize;
+    let mut failed = 0usize;
+
+    for (index, item) in deduped.into_iter().enumerate() {
+      let email = item.email.trim().to_string();
+      let alias = if email.is_empty() {
+        format!("Muse 2FA #{}", index + 1)
+      } else {
+        email.clone()
+      };
+      if item.email.trim().is_empty()
+        || item.password.is_empty()
+        || item.totp_secret.trim().is_empty()
+      {
+        failed += 1;
+        results.push(crate::muse_login::Muse2faImportItemResult {
+          index,
+          alias,
+          ok: false,
+          uuid: None,
+          error: Some("邮箱、密码、2FA Secret 均不能为空".to_string()),
+        });
+        continue;
+      }
+
+      let existing_uuid = {
+        let locked = self.inner.lock().await;
+        locked
+          .store
+          .accounts
+          .iter()
+          .find(|a| {
+            a.provider_id.is_muse()
+              && a.alias.trim().eq_ignore_ascii_case(item.email.trim())
+          })
+          .map(|a| a.uuid.clone())
+      };
+
+      let uuid = if let Some(uuid) = existing_uuid {
+        uuid
+      } else {
+        match self
+          .add_account_inner(
+            app,
+            "muse",
+            item.email.trim(),
+            raw_proxy_url,
+            raw_timezone,
+            None,
+            raw_proxy_pool_id,
+            raw_proxy_pool_node_id,
+            proxy_via_relay,
+            false,
+          )
+          .await
+        {
+          Ok((_, key, _, _)) => key.uuid,
+          Err(err) => {
+            failed += 1;
+            results.push(crate::muse_login::Muse2faImportItemResult {
+              index,
+              alias,
+              ok: false,
+              uuid: None,
+              error: Some(format!("创建账号失败: {err}")),
+            });
+            continue;
+          }
+        }
+      };
+
+      let login_result: Result<(), String> = {
+        let proxy_url = {
+          let locked = self.inner.lock().await;
+          locked
+            .store
+            .accounts
+            .iter()
+            .find(|a| a.provider_id.is_muse() && a.uuid == uuid)
+            .and_then(|acc| {
+              Self::resolve_account_effective_proxy(&locked.store, acc)
+                .ok()
+                .flatten()
+            })
+        };
+        let login = crate::muse_login::login_muse_2fa(
+          proxy_url.as_ref(),
+          item.email.trim(),
+          &item.password,
+          &item.totp_secret,
+          yescaptcha_key,
+          yescaptcha_base,
+          selfie,
+        )
+        .await;
+        if login.ok {
+          self
+            .import_account_cookies(app, "muse", &uuid, &login.cookie_header)
+            .await
+            .map(|_| ())
+        } else {
+          Err(match login.stage.as_str() {
+            "frl_credit_card" => "2FA 已通过，但 Meta 要求银行卡/年龄验证".to_string(),
+            "access_verification" => {
+              "2FA 已通过，但账号需要年龄验证/绑信用卡".to_string()
+            }
+            "checkpoint" => format!(
+              "2FA 已通过，但需在账号页面完成人机/自拍验证: {}",
+              login.error
+            ),
+            "auth_check" => format!("2FA 已通过，但会话尚未通过校验: {}", login.error),
+            "two-factor" | "totp" => format!("2FA 验证失败: {}", login.error),
+            "confirm-password" => format!("密码验证失败: {}", login.error),
+            "send-otp" => format!("账号检查失败: {}", login.error),
+            _ => format!("登录失败（{}）: {}", login.stage, login.error),
+          })
+        }
+      };
+
+      match login_result {
+        Ok(()) => {
+          let mut locked = self.inner.lock().await;
+          if let Some(acc) = locked
+            .store
+            .accounts
+            .iter_mut()
+            .find(|a| a.provider_id.is_muse() && a.uuid == uuid)
+          {
+            acc.auth_state = AuthState::Authenticated;
+            acc.auth_updated_at_ms = now_ms();
+            if acc.auto_alias || acc.alias.trim().is_empty() || acc.alias == "待登录账号" {
+              acc.alias = item.email.trim().to_string();
+              acc.auto_alias = false;
+            }
+          }
+          locked.persist_or_notify(MessageWrites::Unchanged);
+          self.mark_store_dirty();
+          let snap = Self::snapshot_from_locked(&locked);
+          self.emit_snapshot(app, &snap);
+          succeeded += 1;
+          results.push(crate::muse_login::Muse2faImportItemResult {
+            index,
+            alias,
+            ok: true,
+            uuid: Some(uuid),
+            error: None,
+          });
+        }
+        Err(message) => {
+          failed += 1;
+          results.push(crate::muse_login::Muse2faImportItemResult {
+            index,
+            alias,
+            ok: false,
+            uuid: Some(uuid),
+            error: Some(message),
+          });
+          let snap = {
+            let locked = self.inner.lock().await;
+            Self::snapshot_from_locked(&locked)
+          };
+          self.emit_snapshot(app, &snap);
+        }
+      }
+    }
+
+    let snap = {
+      let locked = self.inner.lock().await;
+      Self::snapshot_from_locked(&locked)
+    };
+    self.emit_snapshot(app, &snap);
+    Ok((results, succeeded, failed, snap))
   }
 
   pub async fn remove_account(

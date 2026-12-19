@@ -13,6 +13,7 @@ const APP_COMMANDS: &[&str] = &[
   "test_proxy_pool",
   "copy_account_cookie",
   "import_account_cookies",
+  "batch_import_muse_2fa",
   "start_cue_browser_login",
   "import_cue_token_or_cookies",
   "refresh_cue_account_status",

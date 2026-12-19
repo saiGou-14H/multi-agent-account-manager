@@ -21,6 +21,7 @@
     "allow-test-proxy-pool",
     "allow-copy-account-cookie",
     "allow-import-account-cookies",
+    "allow-batch-import-muse-2fa",
     "allow-start-cue-browser-login",
     "allow-import-cue-token-or-cookies",
     "allow-refresh-cue-account-status",

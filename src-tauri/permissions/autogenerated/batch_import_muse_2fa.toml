@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-batch-import-muse-2fa"
+description = "Enables the batch_import_muse_2fa command without any pre-configured scope."
+commands.allow = ["batch_import_muse_2fa"]
+
+[[permission]]
+identifier = "deny-batch-import-muse-2fa"
+description = "Denies the batch_import_muse_2fa command without any pre-configured scope."
+commands.deny = ["batch_import_muse_2fa"]
