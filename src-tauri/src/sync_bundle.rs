@@ -36,6 +36,7 @@ pub const OFFICIAL_RELAY_URL: &str = match option_env!("MAAM_RELAY_URL") {
   Some(v) => v,
   None => "",
 };
+const DEFAULT_OFFICIAL_RELAY_URL: &str = "https://sync.ldjx7.qzz.io";
 type _HmacCheck = Hmac<Sha256>;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -955,19 +956,23 @@ pub async fn fetch_lan_sync_bundle(
   Ok(body)
 }
 
-pub fn official_relay_url() -> Option<String> {
+fn effective_official_relay_url() -> &'static str {
   let trimmed = OFFICIAL_RELAY_URL.trim();
   if trimmed.is_empty() {
-    None
+    DEFAULT_OFFICIAL_RELAY_URL
   } else {
-    Some(trimmed.trim_end_matches('/').to_string())
+    trimmed
   }
+}
+
+pub fn official_relay_url() -> Option<String> {
+  Some(effective_official_relay_url().trim_end_matches('/').to_string())
 }
 
 pub fn normalize_relay_base_url(raw: &str) -> Result<String, String> {
   let candidate = raw.trim();
   let effective = if candidate.is_empty() {
-    OFFICIAL_RELAY_URL.trim()
+    effective_official_relay_url()
   } else {
     candidate
   };

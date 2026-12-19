@@ -8157,7 +8157,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 ? `
               <div class="sync-privacy-note">${tHtml("不收集任何用户数据：每次同步均在本地随机生成一次性 256-bit 密钥进行 AES-256-GCM 端到端加密，密钥仅包含在二维码/同步串中，绝不上传服务端；服务端仅临时暂存纯密文，无法解密，3 分钟或拉取完成后立即销毁。")}</div>
               <div class="sync-inline-row">
-                <input id="sync-relay-url" class="modal-input" maxlength="260" placeholder="${tHtml("官网或自建 Cloudflare Worker 地址（https://...）")}" value="${escapeHtml(modal.relayUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
+                <input id="sync-relay-url" class="modal-input" maxlength="260" placeholder="${tHtml("官网默认 https://sync.ldjx7.qzz.io 或自建 Cloudflare Worker 地址")}" value="${escapeHtml(modal.relayUrlDraft)}" autocomplete="off" spellcheck="false" ${busyAny ? "disabled" : ""} />
                 <button id="sync-lan-start-btn" class="btn primary" type="button" ${busyAny ? "disabled" : ""}>${modal.lanShareBusy ? t("上传密文中...") : isRelayActive ? t("重新生成") : t("生成随机加密中转码")}</button>
               </div>
             `
@@ -9355,6 +9355,41 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             </div>
           ` : ""}
           ${!isBatch && !isMuse2fa ? `<input id="modal-alias-input" class="modal-input" maxlength="60" placeholder="${aliasPlaceholder}" aria-label="${tHtml("备注名称")}" value="${escapeHtml(modal.draft)}" ${saving ? "disabled" : ""} />` : ""}
+          ${isMuse2fa ? `
+            <div class="cookie-import-section muse2fa-panel">
+              <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <label class="modal-desc" for="modal-muse-2fa-input" style="margin:0;">${tHtml("每行一条：邮箱----密码----2FA Secret")}</label>
+                <div style="display:flex;gap:6px;flex-shrink:0;">
+                  <input id="modal-muse-2fa-file" type="file" accept=".txt,.csv" multiple hidden style="display:none" />
+                  <button id="modal-muse-2fa-file-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择文本文件")}</button>
+                </div>
+              </div>
+              <textarea id="modal-muse-2fa-input" class="modal-textarea compact-cookie-textarea" rows="6" placeholder="${tHtml("邮箱----密码----2FA Secret；支持 Base32 或 otpauth://，一行一个账号")}" ${saving ? "disabled" : ""}>${escapeHtml(accountModal.muse2faTextDraft ?? "")}</textarea>
+              <div class="modal-hint" id="modal-muse-2fa-count-hint">${tHtml("已识别 {0} 个待登录账号；导入后将自动执行密码 + TOTP 纯协议登录，并自动处理人机/自拍验证", String(muse2faItems.length))}</div>
+              <label class="modal-desc" for="modal-muse-yescaptcha-key" style="margin-top:10px;">${tHtml("YesCaptcha clientKey（人机/图片验证码，可选）")}</label>
+              <input id="modal-muse-yescaptcha-key" class="modal-input" maxlength="256" placeholder="${tHtml("处理 Meta 人机验证时需要")}" value="${escapeHtml(accountModal.muse2faYesCaptchaKeyDraft ?? "")}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+              <label class="modal-desc" for="modal-muse-yescaptcha-base">${tHtml("YesCaptcha 服务地址")}</label>
+              <input id="modal-muse-yescaptcha-base" class="modal-input" maxlength="256" placeholder="https://api.yescaptcha.com" value="${escapeHtml(accountModal.muse2faYesCaptchaBaseDraft ?? "https://api.yescaptcha.com")}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+              <label class="modal-desc" for="modal-muse-selfie-file">${tHtml("自拍图（Meta 要求自拍时自动上传，可选）")}</label>
+              <div class="proxy-input-row">
+                <input id="modal-muse-selfie-file" type="file" accept="image/*" hidden style="display:none" />
+                <button id="modal-muse-selfie-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择自拍图")}</button>
+                <button id="modal-muse-selfie-clear" class="btn mini-test-btn" type="button" ${saving || !accountModal.muse2faSelfieDataUrl ? "disabled" : ""}>${tHtml("清除")}</button>
+              </div>
+              <div class="modal-hint" id="modal-muse-selfie-hint">${accountModal.muse2faSelfieDataUrl ? tHtml("已选择自拍图") : tHtml("未选择自拍图")}</div>
+              ${accountModal.muse2faResult ? `
+                <div class="cookie-detail-box ${accountModal.muse2faResult.failed > 0 ? "warn" : "ok"}" style="margin-top:8px;flex-direction:column;align-items:flex-start;gap:4px;">
+                  <div><strong>${tHtml("导入结果：成功 {0} 个，失败 {1} 个", String(accountModal.muse2faResult.succeeded), String(accountModal.muse2faResult.failed))}</strong></div>
+                  ${accountModal.muse2faResult.results
+                    .filter((r) => !r.ok)
+                    .slice(0, 8)
+                    .map((r) => `<div style="font-size:11.5px;">#${r.index + 1} ${escapeHtml(r.alias)}：${escapeHtml(tBackend(r.error || "登录失败"))}</div>`)
+                    .join("")}
+                </div>
+              ` : ""}
+            </div>
+          ` : ""}
+          ${isMuse2fa ? `<details class="muse2fa-advanced"><summary>${tHtml("高级设置（代理 / 时区，可选）")}</summary>` : ""}
           ${supportsProxy ? `
             ${pools.length > 0 ? `
               <label class="modal-desc" for="modal-proxy-pool-select">${tHtml("代理方式（绑定代理池或使用独立代理）")}</label>
@@ -9435,6 +9470,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             ).join("")}
           </div>
           <div class="modal-hint">${platform === "windows" ? t("通过 WebView2 原生接口按账号独立生效，留空则使用系统时区。") : t("文档加载前注入该账号独立页面，支持夏令时，留空则使用系统时区。")}</div>
+          ${isMuse2fa ? `</details>` : ""}
           ${!creating && (currentAcc?.providerId === "hark" || currentAcc?.providerId === "muse") ? `
             <label class="modal-check-row">
               <input id="modal-lightweight-toggle" class="setting-checkbox" type="checkbox" ${modal.lightweightChat ? "checked" : ""} ${saving ? "disabled" : ""} />
@@ -9442,45 +9478,12 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             </label>
           ` : ""}
           ${cookieInfo ? `<div class="cookie-detail-box ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.detailText)}</span></div>` : ""}
-          ${isMuse2fa ? `
-            <div class="cookie-import-section">
-              <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                <label class="modal-desc" for="modal-muse-2fa-input" style="margin:0;">${tHtml("每行一条：邮箱----密码----2FA Secret")}</label>
-                <div style="display:flex;gap:6px;flex-shrink:0;">
-                  <input id="modal-muse-2fa-file" type="file" accept=".txt,.csv" multiple style="display:none" />
-                  <button id="modal-muse-2fa-file-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择文本文件")}</button>
-                </div>
-              </div>
-              <textarea id="modal-muse-2fa-input" class="modal-textarea compact-cookie-textarea" rows="6" placeholder="${tHtml("邮箱----密码----2FA Secret；支持 Base32 或 otpauth://，一行一个账号")}" ${saving ? "disabled" : ""}>${escapeHtml(accountModal.muse2faTextDraft ?? "")}</textarea>
-              <div class="modal-hint" id="modal-muse-2fa-count-hint">${tHtml("已识别 {0} 个待登录账号；导入后将自动执行密码 + TOTP 纯协议登录，并自动处理人机/自拍验证", String(muse2faItems.length))}</div>
-              <label class="modal-desc" for="modal-muse-yescaptcha-key" style="margin-top:10px;">${tHtml("YesCaptcha clientKey（人机/图片验证码，可选）")}</label>
-              <input id="modal-muse-yescaptcha-key" class="modal-input" maxlength="256" placeholder="${tHtml("处理 Meta 人机验证时需要")}" value="${escapeHtml(accountModal.muse2faYesCaptchaKeyDraft ?? "")}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
-              <label class="modal-desc" for="modal-muse-yescaptcha-base">${tHtml("YesCaptcha 服务地址")}</label>
-              <input id="modal-muse-yescaptcha-base" class="modal-input" maxlength="256" placeholder="https://api.yescaptcha.com" value="${escapeHtml(accountModal.muse2faYesCaptchaBaseDraft ?? "https://api.yescaptcha.com")}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
-              <label class="modal-desc" for="modal-muse-selfie-file">${tHtml("自拍图（Meta 要求自拍时自动上传，可选）")}</label>
-              <div class="proxy-input-row">
-                <input id="modal-muse-selfie-file" type="file" accept="image/*" style="display:none" />
-                <button id="modal-muse-selfie-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择自拍图")}</button>
-                <button id="modal-muse-selfie-clear" class="btn mini-test-btn" type="button" ${saving || !accountModal.muse2faSelfieDataUrl ? "disabled" : ""}>${tHtml("清除")}</button>
-              </div>
-              <div class="modal-hint" id="modal-muse-selfie-hint">${accountModal.muse2faSelfieDataUrl ? tHtml("已选择自拍图") : tHtml("未选择自拍图")}</div>
-              ${accountModal.muse2faResult ? `
-                <div class="cookie-detail-box ${accountModal.muse2faResult.failed > 0 ? "warn" : "ok"}" style="margin-top:8px;flex-direction:column;align-items:flex-start;gap:4px;">
-                  <div><strong>${tHtml("导入结果：成功 {0} 个，失败 {1} 个", String(accountModal.muse2faResult.succeeded), String(accountModal.muse2faResult.failed))}</strong></div>
-                  ${accountModal.muse2faResult.results
-                    .filter((r) => !r.ok)
-                    .slice(0, 8)
-                    .map((r) => `<div style="font-size:11.5px;">#${r.index + 1} ${escapeHtml(r.alias)}：${escapeHtml(tBackend(r.error || "登录失败"))}</div>`)
-                    .join("")}
-                </div>
-              ` : ""}
-            </div>
-          ` : isBatch ? `
+          ${isMuse2fa ? "" : isBatch ? `
             <div class="cookie-import-section">
               <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
                 <label class="modal-desc" for="modal-batch-cookie-input" style="margin:0;">${tHtml("批量粘贴或导入多份 Cookie（每行 1 个账号，或用 --- 分隔 Netscape / JSON）")}</label>
                 <div style="display:flex;gap:6px;flex-shrink:0;">
-                  <input id="modal-batch-cookie-files" type="file" multiple accept=".json,.txt" style="display:none" />
+                  <input id="modal-batch-cookie-files" type="file" multiple accept=".json,.txt" hidden style="display:none" />
                   <button id="modal-batch-file-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择多个文件")}</button>
                   ${(accountModal.batchFiles?.length ?? 0) > 0 ? `<button id="modal-batch-file-clear" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("清空文件 ({0})", String(accountModal.batchFiles?.length ?? 0))}</button>` : ""}
                 </div>
@@ -11647,6 +11650,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <div class="account-modal-head-meta">
                 <div class="modal-title">${tHtml(isReg ? "注册叠号账号" : "登录叠号账号")}</div>
                 <div class="modal-desc">${tHtml(shouldShowProAccountUi(state) ? "四端通用账号，用于多端云同步、远程控制与 Pro 会员权益漫游" : "四端通用账号，用于多端云同步、远程控制与登录设备管理")}</div>
+                ${hasOfficial ? `<div class="modal-hint account-official-server-hint">${tHtml("默认官方服务器：{0}", state.officialServerUrl?.trim() ?? "")}</div>` : ""}
               </div>
             </div>
             <div class="account-auth-tabs" role="tablist">
@@ -11692,7 +11696,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   ? `
                 <label class="modal-field">
                   <span>${tHtml("服务器地址")}</span>
-                  <input id="account-server-url-input" class="modal-input" maxlength="260" autocomplete="url" autocapitalize="none" placeholder="${tHtml("https://sync.example.com 或 http://127.0.0.1:8787")}" value="${escapeHtml(aModal.serverUrl)}" ${anyBusy ? "disabled" : ""} />
+                  <input id="account-server-url-input" class="modal-input" maxlength="260" autocomplete="url" autocapitalize="none" placeholder="${tHtml("https://ldjx7.dpdns.org 或 http://127.0.0.1:8787")}" value="${escapeHtml(aModal.serverUrl)}" ${anyBusy ? "disabled" : ""} />
                 </label>
               `
                   : ""

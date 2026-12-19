@@ -520,12 +520,14 @@ impl SessionManager {
           .iter()
           .filter(|a| {
             a.auth_state == AuthState::Authenticated
-              && a.lightweight_chat
-              && (a.provider_id.is_hark()
+              && ((a.lightweight_chat
+                && (a.provider_id.is_hark()
+                  || a.provider_id.is_muse()
+                  || a.provider_id.is_xiaodou()
+                  || a.provider_id.is_dot()
+                  || a.provider_id.is_gemini()))
                 || a.provider_id.is_muse()
-                || a.provider_id.is_xiaodou()
-                || a.provider_id.is_dot()
-                || a.provider_id.is_gemini())
+                || a.provider_id.is_hark())
           })
           .map(|a| AccountKey {
             provider_id: a.provider_id.clone(),

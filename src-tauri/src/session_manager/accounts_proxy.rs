@@ -2524,6 +2524,27 @@ impl SessionManager {
       }
     }
 
+    if succeeded > 0 {
+      // The native login already proved the session; pull quota for each new
+      // account in the background so the list does not stay at “正在同步额度”.
+      for result in results.iter().filter(|r| r.ok) {
+        let Some(uuid) = result.uuid.clone() else {
+          continue;
+        };
+        let key = AccountKey {
+          provider_id: ProviderId::muse(),
+          uuid,
+        };
+        let manager = Arc::clone(self);
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+          let _ = manager
+            .refresh_lightweight_account_status(&app_handle, key, false)
+            .await;
+        });
+      }
+    }
+
     let snap = {
       let locked = self.inner.lock().await;
       Self::snapshot_from_locked(&locked)
